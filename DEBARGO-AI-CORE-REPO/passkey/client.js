@@ -17,6 +17,9 @@
 //			PHONE. REF REQ-20261126-PASSKEY.
 //			REF REQ-20261127-PASSKEY-PAGES.
 //			REF REQ-20261128-PASSKEY-FOLLOWUP.
+//			REF REQ-20261128-SESSION-UNLOCK.
+//			A session_unlock LINK SAYS IT
+//			UNLOCKS THIS SITTING.
 //			A FINISHED, EXPIRED, USED, OR
 //			BROKEN LINK HIDES THE BUTTONS.
 //			THE FUNCTION NAME AND ORIGIN ARE
@@ -247,6 +250,8 @@ function serverLines(result) {
     if (result.request_sha) {
       lines.push(`Commit ${result.request_sha}`);
     }
+  } else if (result.request_kind === 'session_unlock') {
+    lines.push('Unlock this sitting');
   } else if (result.request_kind && result.request_kind !== 'test' && result.request_kind !== 'request') {
     lines.push(`Kind: ${result.request_kind}`);
   }
@@ -436,5 +441,7 @@ export {
 //	2026-11-28	REQ-20261128-PASSKEY-FOLLOWUP	CONFIRM THE DECISION AND TIME, HIDE
 //						THE BUTTONS, AND SHOW THE SERVER
 //						FUNCTION, ORIGIN, AND SOURCE.
+//	2026-11-28	REQ-20261128-SESSION-UNLOCK	SAY WHEN THE LINK IS AN UNLOCK
+//						FOR THIS SITTING.
 //
 //********************************************************************************************
