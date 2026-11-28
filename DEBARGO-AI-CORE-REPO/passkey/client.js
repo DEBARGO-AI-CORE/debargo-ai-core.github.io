@@ -16,6 +16,12 @@
 //			A FINGERPRINT NEVER LEAVES THE
 //			PHONE. REF REQ-20261126-PASSKEY.
 //			REF REQ-20261127-PASSKEY-PAGES.
+//			REF REQ-20261128-PASSKEY-FOLLOWUP.
+//			A FINISHED, EXPIRED, USED, OR
+//			BROKEN LINK HIDES THE BUTTONS.
+//			THE FUNCTION NAME AND ORIGIN ARE
+//			READ FROM THE SERVER, NOT FROM
+//			THE SUMMARY SENTENCE.
 //
 //********************************************************************************************
 
@@ -48,9 +54,13 @@ function base64UrlToBytes(value) {
 function friendlyReason(reason) {
   switch (reason) {
     case 'expired':
-      return 'This request timed out. Ask for a new link.';
+      return 'This request timed out. Nothing else to do. Ask for a new link.';
     case 'used':
-      return 'This request was already used.';
+      return 'This request was already used. Nothing else to do.';
+    case 'binding':
+      return 'This link does not match the request we stored. Ask for a new link.';
+    case 'kind':
+      return 'This request is missing the pull request number or commit.';
     case 'missing':
       return 'This link is not one we issued.';
     case 'counter':
@@ -217,6 +227,63 @@ async function registerDevice(challenge) {
   setStatus('This phone is registered. You can approve requests and start a session with it.');
 }
 
+function centralTime(value) {
+  const when = value ? new Date(value) : new Date();
+  if (Number.isNaN(when.getTime())) {
+    return '';
+  }
+  return when.toLocaleString('en-US', { timeZone: 'America/Chicago' });
+}
+
+function serverLines(result) {
+  const functionName = [result.schema_name, result.function_name].filter(Boolean).join('.');
+  const lines = [
+    functionName ? `Function: ${functionName}` : '',
+    result.activity_origin ? `Origin: ${result.activity_origin}` : '',
+    result.activity_source ? `Source: ${result.activity_source}` : '',
+  ];
+  if (result.request_kind === 'pr_approval') {
+    lines.push(result.request_label ? `Pull request ${result.request_label}` : 'Pull request');
+    if (result.request_sha) {
+      lines.push(`Commit ${result.request_sha}`);
+    }
+  } else if (result.request_kind && result.request_kind !== 'test' && result.request_kind !== 'request') {
+    lines.push(`Kind: ${result.request_kind}`);
+  }
+  return lines.filter(Boolean);
+}
+
+function showServerRecord(result) {
+  const lines = serverLines(result);
+  document.querySelector('#approve-server').textContent = lines.join(' · ');
+  const when = result.requested_at ? centralTime(result.requested_at) : '';
+  document.querySelector('#approve-meta').textContent = [
+    result.activity_id ? `Activity ${result.activity_id}` : '',
+    when ? `Logged ${when} Central` : '',
+  ].filter(Boolean).join(' · ');
+}
+
+function failApproval(error) {
+  const reason = error.payload && error.payload.reason;
+  if (reason === 'expired' || reason === 'used' || reason === 'missing' || reason === 'purpose' || reason === 'binding') {
+    finishApproval(error.message, 'Nothing remains on this page.', true);
+    return;
+  }
+  setStatus(error.message, true);
+}
+
+function finishApproval(title, detail, isError) {
+  const done = document.querySelector('#approve-done');
+  document.querySelector('#approve').disabled = true;
+  document.querySelector('#reject').disabled = true;
+  document.querySelector('#approve-actions').hidden = true;
+  done.hidden = false;
+  done.className = isError ? 'card done error' : 'card done';
+  document.querySelector('#approve-done-title').textContent = title;
+  document.querySelector('#approve-done-detail').textContent = detail;
+  setStatus('', false);
+}
+
 async function approve(decision) {
   const params = new URLSearchParams(location.search);
   const activityId = params.get('activity_id');
@@ -227,16 +294,20 @@ async function approve(decision) {
     challenge,
   });
   const credential = await requestRequest(options.options);
-  await postAction({
+  const saved = await postAction({
     action: 'approve-verify',
     activity_id: Number(activityId),
     challenge,
     decision,
     response: credentialToJson(credential),
   });
-  setStatus(decision === 'approve'
-    ? 'Approved. You can close this page.'
-    : 'Rejected. You can close this page.');
+  const word = decision === 'approve' ? 'Approved' : 'Rejected';
+  const when = centralTime(saved.decided_at);
+  finishApproval(
+    'Thanks, your approval was recorded. Nothing else to do.',
+    when ? `Decision: ${word}. Time: ${when} Central.` : `Decision: ${word}.`,
+    false,
+  );
 }
 
 async function startSession() {
@@ -285,10 +356,10 @@ function boot() {
     registerDevice(params.get('challenge')).catch((error) => setStatus(error.message, true));
   });
   document.querySelector('#approve').addEventListener('click', () => {
-    approve('approve').catch((error) => setStatus(error.message, true));
+    approve('approve').catch((error) => failApproval(error));
   });
   document.querySelector('#reject').addEventListener('click', () => {
-    approve('reject').catch((error) => setStatus(error.message, true));
+    approve('reject').catch((error) => failApproval(error));
   });
   document.querySelector('#session').addEventListener('click', () => {
     startSession().catch((error) => setStatus(error.message, true));
@@ -303,21 +374,38 @@ function boot() {
   if (purpose === 'approve') {
     show('#approve-panel');
     document.querySelector('#home-actions').hidden = true;
+    document.querySelector('#approve').disabled = true;
+    document.querySelector('#reject').disabled = true;
     postAction({
       action: 'approve-preview',
       activity_id: Number(params.get('activity_id')),
       challenge: params.get('challenge'),
     }).then((result) => {
       document.querySelector('#approve-summary').textContent = result.summary || 'A request is waiting.';
-      const when = result.requested_at
-        ? new Date(result.requested_at).toLocaleString('en-US', { timeZone: 'America/Chicago' })
-        : '';
-      document.querySelector('#approve-meta').textContent = [
-        result.function_name ? `Action: ${result.function_name}` : '',
-        result.activity_id ? `Activity ${result.activity_id}` : '',
-        when ? `Logged ${when} Central` : '',
-      ].filter(Boolean).join(' · ');
-    }).catch((error) => setStatus(error.message, true));
+      showServerRecord(result);
+      document.querySelector('#approve').disabled = false;
+      document.querySelector('#reject').disabled = false;
+    }).catch((error) => {
+      const payload = error.payload || {};
+      const reason = payload.reason;
+      if (payload.summary || payload.function_name) {
+        document.querySelector('#approve-summary').textContent = payload.summary || 'This request is closed.';
+        showServerRecord(payload);
+      }
+      if (reason === 'expired' || reason === 'used' || reason === 'missing' || reason === 'purpose' || reason === 'binding') {
+        const when = payload.decided_at ? centralTime(payload.decided_at) : '';
+        const recorded = payload.decision_status
+          ? `Recorded as ${payload.decision_status}${when ? ` at ${when} Central` : ''}.`
+          : '';
+        finishApproval(error.message, recorded || 'Nothing remains on this page.', true);
+        return;
+      }
+      finishApproval(
+        'We could not open this request. Nothing else to do on this page.',
+        error.message,
+        true,
+      );
+    });
   } else if (purpose === 'register') {
     document.querySelector('#device-label').value = 'Backup phone';
     setStatus('Name this phone, then use your fingerprint or Face ID.');
@@ -345,5 +433,8 @@ export {
 //	2026-11-26	REQ-20261126-PASSKEY	INITIAL CREATION. PHONE PAGE FOR REGISTER, APPROVE, AND SESSION.
 //	2026-11-27	REQ-20261127-PASSKEY-PAGES	CALL THE FUNCTION JSON API FROM THE
 //						STATIC GITHUB PAGES PAGE.
+//	2026-11-28	REQ-20261128-PASSKEY-FOLLOWUP	CONFIRM THE DECISION AND TIME, HIDE
+//						THE BUTTONS, AND SHOW THE SERVER
+//						FUNCTION, ORIGIN, AND SOURCE.
 //
 //********************************************************************************************

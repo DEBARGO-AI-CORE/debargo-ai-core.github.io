@@ -16,6 +16,12 @@ site/passkey/index.html
 			FILE CALLS THE PASSKEY FUNCTION.
 			REF REQ-20261126-PASSKEY.
 			REF REQ-20261127-PASSKEY-PAGES.
+			REF REQ-20261128-PASSKEY-FOLLOWUP.
+			AFTER APPROVE OR REJECT, THE PAGE
+			CONFIRMS THE DECISION AND TIME AND
+			LEAVES NOTHING TO TAP. THE FUNCTION
+			NAME AND ORIGIN COME FROM THE
+			SERVER RECORD, NEXT TO THE SUMMARY.
 
 ********************************************************************************************
 -->
@@ -58,6 +64,7 @@ site/passkey/index.html
     }
     button.secondary { background: #8a3e34; }
     button.quiet { background: #e4d8c4; color: #1d1a16; }
+    button:disabled { opacity: 0.4; }
     .label { display: block; margin-bottom: 0.75rem; }
     input {
       width: 100%;
@@ -75,6 +82,9 @@ site/passkey/index.html
     }
     .status { min-height: 1.4rem; margin-top: 0.5rem; }
     .status.error { color: #8a3e34; }
+    .done { border: 1px solid #234e45; background: #e7f0ea; }
+    .done.error { border-color: #8a3e34; background: #f8ece8; }
+    .server { font-weight: 700; }
     a { color: #234e45; word-break: break-all; }
   </style>
 </head>
@@ -94,10 +104,17 @@ site/passkey/index.html
     <section id="approve-panel" hidden>
       <div class="card">
         <p id="approve-summary">Loading what you are approving…</p>
+        <p id="approve-server" class="server"></p>
         <p id="approve-meta" class="note"></p>
       </div>
-      <button id="approve" type="button">Approve with fingerprint</button>
-      <button id="reject" class="secondary" type="button">Reject</button>
+      <div id="approve-done" class="card done" hidden>
+        <p id="approve-done-title"></p>
+        <p id="approve-done-detail" class="note"></p>
+      </div>
+      <div id="approve-actions">
+        <button id="approve" type="button">Approve with fingerprint</button>
+        <button id="reject" class="secondary" type="button">Reject</button>
+      </div>
     </section>
     <section id="backup" hidden>
       <button id="backup-button" class="quiet" type="button">Add a backup phone</button>
@@ -118,6 +135,10 @@ site/passkey/index.html
 	2026-11-27	REQ-20261127-PASSKEY-PAGES	MOVED TO A STATIC PAGE SO PHONES
 						RECEIVE REAL HTML. THE SCRIPT
 						CALLS THE FUNCTION FOR JSON.
+	2026-11-28	REQ-20261128-PASSKEY-FOLLOWUP	SHOW THE SERVER FUNCTION AND ORIGIN
+						BESIDE THE SUMMARY. AFTER A
+						DECISION, SAY NOTHING REMAINS
+						AND DISABLE THE BUTTONS.
 
 ********************************************************************************************
 -->
